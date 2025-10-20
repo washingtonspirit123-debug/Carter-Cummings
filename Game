@@ -1,0 +1,368 @@
+echo "# Carter-Cummings" >> README.md
+git init
+git add README.md
+git commit -m "first commit"
+git branch -M main
+git remote add origin https://github.com/washingtonspirit123-debug/Carter-Cummings.git
+git push -u origin main
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Web Platformer Game</title>
+    <style>
+        /* CSS to style and position the game and controls */
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column; /* Stack canvas and controls */
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #333;
+            overflow: hidden; /* Prevent scrolling on mobile */
+            touch-action: manipulation; /* Better touch response */
+        }
+        canvas {
+            border: 2px solid #fff;
+            background-color: #000;
+        }
+        /* Style the controls for touch compatibility */
+        #controls-container {
+            position: absolute;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            padding: 20px;
+            box-sizing: border-box;
+            bottom: 0; /* Position at the bottom of the screen */
+        }
+        .control-button {
+            padding: 20px 30px;
+            font-size: 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 10px;
+            background-color: #007bff;
+            color: white;
+            opacity: 0.8;
+            user-select: none; /* Prevent text selection on press */
+            -webkit-user-select: none;
+            touch-action: none; /* Prevent browser actions on button press */
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div id="controls-container">
+        <div id="move-controls">
+            <button class="control-button" 
+                    ontouchstart="setKey('ArrowLeft', true)" 
+                    ontouchend="setKey('ArrowLeft', false)">
+                ⬅️ Left
+            </button>
+            <button class="control-button" 
+                    ontouchstart="setKey('ArrowRight', true)" 
+                    ontouchend="setKey('ArrowRight', false)">
+                ➡️ Right
+            </button>
+        </div>
+        
+        <div id="jump-control">
+            <button class="control-button" 
+                    ontouchstart="setKey('Space', true)" 
+                    ontouchend="setKey('Space', false)">
+                ⬆️ Jump
+            </button>
+        </div>
+    </div>
+    
+    <script src="game.js"></script>
+</body>
+</html>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const CANVAS_WIDTH = 800;
+const CANVAS_HEIGHT = 600;
+
+// Game constants
+const GRAVITY = 1;
+const PLAYER_SPEED = 5;
+const JUMP_STRENGTH = 18;
+const FPS = 60; // We'll target 60 frames per second
+
+// Color definitions
+const COLORS = {
+    PLAYER: 'blue',
+    PLATFORM: '#009900', // Darker Green
+    COIN: 'yellow',
+    ENEMY: 'red',
+    SCORE_TEXT: 'white'
+};
+
+// --- Global Game State ---
+let score = 0;
+let keys = {}; // Object to track button/key presses
+let player;
+let platforms = [];
+let coins = [];
+let enemies = [];
+
+// --- Input Helper Function (Used by touch buttons in HTML) ---
+function setKey(key, isDown) {
+    keys[key] = isDown;
+}
+
+// --- Player Class ---
+class Player {
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.width = 30;
+        this.height = 30;
+        this.velocityX = 0;
+        this.velocityY = 0;
+        this.onGround = false;
+        
+        this.start_x = x;
+        this.start_y = y;
+    }
+
+    draw() {
+        ctx.fillStyle = COLORS.PLAYER;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+    }
+    
+    getInput() {
+        this.velocityX = 0;
+        
+        if (keys.ArrowLeft) {
+            this.velocityX = -PLAYER_SPEED;
+        }
+        if (keys.ArrowRight) {
+            this.velocityX = PLAYER_SPEED;
+        }
+        if (keys.Space && this.onGround) {
+            this.velocityY = -JUMP_STRENGTH;
+            this.onGround = false;
+        }
+    }
+
+    applyGravity() {
+        this.velocityY += GRAVITY;
+        if (this.velocityY > 15) {
+            this.velocityY = 15;
+        }
+    }
+    
+    update() {
+        this.getInput();
+        this.applyGravity();
+        
+        // --- X Movement and Collision ---
+        this.x += this.velocityX;
+        platforms.forEach(p => this.checkCollisionX(p));
+
+        // --- Y Movement and Collision ---
+        this.y += this.velocityY;
+        this.onGround = false;
+        platforms.forEach(p => this.checkCollisionY(p));
+
+        // Handle collectibles and enemies
+        this.checkCollect();
+        this.checkEnemyHit();
+    }
+    
+    // Axis-Aligned Bounding Box (AABB) Collision Check
+    isColliding(rect2) {
+        return this.x < rect2.x + rect2.width &&
+               this.x + this.width > rect2.x &&
+               this.y < rect2.y + rect2.height &&
+               this.y + this.height > rect2.y;
+    }
+
+    checkCollisionX(platform) {
+        if (this.isColliding(platform)) {
+            if (this.velocityX > 0) this.x = platform.x - this.width; // Hit right side
+            if (this.velocityX < 0) this.x = platform.x + platform.width; // Hit left side
+            this.velocityX = 0;
+        }
+    }
+
+    checkCollisionY(platform) {
+        if (this.isColliding(platform)) {
+            if (this.velocityY > 0) { // Landing
+                this.y = platform.y - this.height;
+                this.velocityY = 0;
+                this.onGround = true;
+            } else if (this.velocityY < 0) { // Head bump
+                this.y = platform.y + platform.height;
+                this.velocityY = 0;
+            }
+        }
+    }
+
+    checkCollect() {
+        for (let i = coins.length - 1; i >= 0; i--) {
+            const c = coins[i];
+            // Coins use their size property for collision
+            const coinRect = {x: c.x, y: c.y, width: c.size, height: c.size}; 
+            if (this.isColliding(coinRect)) {
+                coins.splice(i, 1); // Remove the coin
+                score += 1;
+            }
+        }
+    }
+
+    checkEnemyHit() {
+        enemies.forEach(e => {
+            if (this.isColliding(e)) {
+                this.resetPosition();
+                console.log("Player hit by enemy! Resetting.");
+            }
+        });
+    }
+
+    resetPosition() {
+        this.x = this.start_x;
+        this.y = this.start_y;
+        this.velocityY = 0;
+        this.velocityX = 0;
+    }
+}
+
+// --- Platform Class ---
+class Platform {
+    constructor(x, y, width, height) {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+    }
+    
+    draw() {
+        ctx.fillStyle = COLORS.PLATFORM;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+    }
+}
+
+// --- Coin Class ---
+class Coin {
+    constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.size = 15;
+    }
+    
+    draw() {
+        ctx.fillStyle = COLORS.COIN;
+        ctx.beginPath();
+        // Draw a circle
+        ctx.arc(this.x + this.size / 2, this.y + this.size / 2, this.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// --- Enemy Class ---
+class Enemy {
+    constructor(x, y, xMin, xMax) {
+        this.x = x;
+        this.y = y;
+        this.width = 30;
+        this.height = 30;
+        this.xMin = xMin;
+        this.xMax = xMax;
+        this.moveSpeed = 2;
+        this.direction = 1; // 1 for right, -1 for left
+    }
+
+    draw() {
+        ctx.fillStyle = COLORS.ENEMY;
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+    }
+    
+    update() {
+        // Apply "gravity" just to make sure they sit on the platform
+        this.y += GRAVITY; 
+        
+        // Movement logic
+        this.x += this.moveSpeed * this.direction;
+        
+        // Boundary check
+        if (this.x + this.width > this.xMax) {
+            this.x = this.xMax - this.width;
+            this.direction = -1;
+        } else if (this.x < this.xMin) {
+            this.x = this.xMin;
+            this.direction = 1;
+        }
+    }
+}
+
+// --- Level Setup Function ---
+function setupLevel() {
+    // Platform data (x, y, width, height)
+    const platformData = [
+        [0, CANVAS_HEIGHT - 40, CANVAS_WIDTH, 40],
+        [150, 450, 200, 20],
+        [550, 350, 100, 20],
+        [50, 250, 150, 20],
+        [300, 150, 100, 20]
+    ];
+    platforms = platformData.map(d => new Platform(...d));
+
+    // Coin data (x, y)
+    const coinData = [
+        [160, 425], [200, 425], [575, 325],
+        [70, 225], [330, 125], [370, 125]
+    ];
+    coins = coinData.map(d => new Coin(...d));
+
+    // Enemy data (x_start, y_start, x_min, x_max)
+    const enemyData = [
+        [150, 420, 150, 320],
+        [550, 320, 550, 620]
+    ];
+    enemies = enemyData.map(d => new Enemy(...d));
+
+    // Player setup
+    player = new Player(50, CANVAS_HEIGHT - 70);
+}
+
+// --- Drawing Score Function ---
+function drawScore() {
+    ctx.fillStyle = COLORS.SCORE_TEXT;
+    ctx.font = '24px Arial';
+    ctx.fillText(`Score: ${score}`, 10, 30);
+}
+
+// --- Main Game Loop ---
+function gameLoop() {
+    // Clear the canvas for the new frame
+    ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // 1. Update Logic
+    player.update();
+    enemies.forEach(e => e.update());
+
+    // 2. Drawing
+    // Draw in order: Platforms (background), Coins/Enemies, Player (foreground)
+    platforms.forEach(p => p.draw());
+    coins.forEach(c => c.draw());
+    enemies.forEach(e => e.draw());
+    player.draw();
+    drawScore();
+
+    // Loop at 60 FPS
+    setTimeout(() => {
+        requestAnimationFrame(gameLoop);
+    }, 1000 / FPS);
+}
+
+// Start the game!
+setupLevel();
+gameLoop();
